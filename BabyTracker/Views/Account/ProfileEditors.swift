@@ -1,0 +1,180 @@
+import SwiftUI
+import SwiftData
+import PhotosUI
+
+/// Add a new child (presented in a sheet) or edit an existing one (pushed).
+struct ChildEditorView: View {
+    let child: Child?
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(SelectedChild.storageKey) private var selectedChildID = ""
+
+    @State private var name = ""
+    @State private var birthdate = Date.now
+    @State private var photoData: Data?
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var loaded = false
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Spacer()
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        VStack(spacing: 6) {
+                            avatar
+                            Text(photoData == nil ? "Add Photo" : "Change Photo").font(.footnote)
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
+                }
+                .listRowBackground(Color.clear)
+            }
+            Section {
+                TextField("Name", text: $name)
+                    .textContentType(.givenName)
+                DatePicker("Birthdate", selection: $birthdate, in: ...Date.now, displayedComponents: .date)
+                if child != nil {
+                    LabeledContent("Age", value: Child.ageDescription(birthdate: birthdate))
+                }
+            }
+        }
+        .navigationTitle(child == nil ? "Add Child" : "Edit Child")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if child == nil {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(child == nil ? "Add" : "Save") { save() }
+                    .disabled(trimmedName.isEmpty)
+            }
+        }
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    photoData = ImageResizer.jpeg(from: data, maxDimension: 600)
+                }
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            if let child {
+                name = child.name
+                birthdate = child.birthdate
+                photoData = child.photoData
+            }
+            loaded = true
+        }
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if let photoData, let image = UIImage(data: photoData) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 88, height: 88)
+                .clipShape(Circle())
+        } else {
+            Image(systemName: "person.crop.circle.fill")
+                .font(.system(size: 88))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func save() {
+        if let child {
+            child.name = trimmedName
+            child.birthdate = birthdate
+            child.photoData = photoData
+        } else {
+            let newChild = Child(name: trimmedName, birthdate: birthdate, photoData: photoData)
+            context.insert(newChild)
+            selectedChildID = newChild.uuid.uuidString
+        }
+        dismiss()
+    }
+}
+
+struct CaregiverEditorView: View {
+    let caregiver: Caregiver?
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var relationship = ""
+    @State private var email = ""
+    @State private var loaded = false
+
+    private static let relationships = ["Parent", "Grandparent", "Nanny", "Babysitter", "Relative", "Friend"]
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $name)
+                    .textContentType(.name)
+                HStack {
+                    TextField("Relationship", text: $relationship)
+                    Menu {
+                        ForEach(Self.relationships, id: \.self) { r in
+                            Button(r) { relationship = r }
+                        }
+                    } label: {
+                        Image(systemName: "list.bullet.circle").imageScale(.large)
+                    }
+                    .accessibilityLabel("Relationship suggestions")
+                }
+            }
+            Section {
+                TextField("Email (optional)", text: $email)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } footer: {
+                Text("Saved for inviting them once iCloud sharing is available.")
+            }
+        }
+        .navigationTitle(caregiver == nil ? "Add Caregiver" : (caregiver?.isCurrentUser == true ? "Your Profile" : "Edit Caregiver"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if caregiver == nil {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(caregiver == nil ? "Add" : "Save") { save() }
+                    .disabled(trimmedName.isEmpty)
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            if let caregiver {
+                name = caregiver.name
+                relationship = caregiver.relationship
+                email = caregiver.email
+            }
+            loaded = true
+        }
+    }
+
+    private func save() {
+        let relationshipValue = relationship.trimmingCharacters(in: .whitespaces)
+        let emailValue = email.trimmingCharacters(in: .whitespaces)
+        if let caregiver {
+            caregiver.name = trimmedName
+            caregiver.relationship = relationshipValue
+            caregiver.email = emailValue
+        } else {
+            context.insert(Caregiver(name: trimmedName, relationship: relationshipValue, email: emailValue))
+        }
+        dismiss()
+    }
+}
