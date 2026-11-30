@@ -46,6 +46,12 @@ struct ChildAvatar: View {
     }
 }
 
+/// The caregiver profile that belongs to the person using this device.
+/// Kept per device because caregiver records sync between people.
+enum CurrentCaregiver {
+    static let storageKey = "currentCaregiverID"
+}
+
 /// Toolbar menu for switching between children. Hidden when there is only one.
 struct ChildSwitcher: View {
     let children: [Child]

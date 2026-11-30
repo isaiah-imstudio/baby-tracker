@@ -8,8 +8,14 @@ struct FoodPickerView: View {
     let eatenBefore: Set<String>
 
     @Environment(\.modelContext) private var context
-    @Query(sort: \Food.name) private var foods: [Food]
+    @Query(sort: \Food.name) private var allFoods: [Food]
     @State private var search = ""
+
+    /// One food per name; iCloud sync can bring in duplicates seeded on other devices.
+    private var foods: [Food] {
+        var seen = Set<String>()
+        return allFoods.filter { seen.insert($0.name.lowercased()).inserted }
+    }
     @State private var showingAddFood = false
 
     private var filtered: [Food] {

@@ -6,8 +6,9 @@ struct AccountView: View {
     @Query(sort: \Caregiver.createdAt) private var caregivers: [Caregiver]
     @AppStorage("volumeUnit") private var volumeUnit: VolumeUnit = .localeDefault
     @AppStorage("measurementSystem") private var system: MeasureSystem = .localeDefault
+    @AppStorage(CurrentCaregiver.storageKey) private var currentCaregiverID = ""
 
-    private var me: Caregiver? { caregivers.first { $0.isCurrentUser } }
+    private var me: Caregiver? { caregivers.first { $0.uuid.uuidString == currentCaregiverID } }
 
     var body: some View {
         NavigationStack {
@@ -52,11 +53,11 @@ struct AccountView: View {
                 }
 
                 Section {
-                    Label("Stored on This iPhone", systemImage: "iphone")
+                    Label("Synced with iCloud", systemImage: "icloud")
                 } header: {
                     Text("Data")
                 } footer: {
-                    Text("Your entries are saved on this device. Sharing with other caregivers through iCloud is planned for a later version.")
+                    Text("Entries sync to your other devices through iCloud. Sharing with other caregivers' iCloud accounts is coming next.")
                 }
 
                 Section {
@@ -86,6 +87,7 @@ struct FamilyView: View {
     @State private var showingAddChild = false
     @State private var showingAddCaregiver = false
     @State private var childToDelete: Child?
+    @AppStorage(CurrentCaregiver.storageKey) private var currentCaregiverID = ""
 
     var body: some View {
         List {
@@ -118,7 +120,7 @@ struct FamilyView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(caregiver.name)
-                            if caregiver.isCurrentUser {
+                            if caregiver.uuid.uuidString == currentCaregiverID {
                                 Text("Your Profile").font(.subheadline).foregroundStyle(.secondary)
                             } else if !caregiver.relationship.isEmpty {
                                 Text(caregiver.relationship).font(.subheadline).foregroundStyle(.secondary)
@@ -126,7 +128,7 @@ struct FamilyView: View {
                         }
                     }
                     .swipeActions {
-                        if !caregiver.isCurrentUser {
+                        if caregiver.uuid.uuidString != currentCaregiverID {
                             Button("Delete", role: .destructive) { context.delete(caregiver) }
                         }
                     }

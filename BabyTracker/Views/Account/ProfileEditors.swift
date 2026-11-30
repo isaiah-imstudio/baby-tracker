@@ -107,6 +107,7 @@ struct CaregiverEditorView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(CurrentCaregiver.storageKey) private var currentCaregiverID = ""
 
     @State private var name = ""
     @State private var relationship = ""
@@ -143,7 +144,7 @@ struct CaregiverEditorView: View {
                 Text("Saved for inviting them once iCloud sharing is available.")
             }
         }
-        .navigationTitle(caregiver == nil ? "Add Caregiver" : (caregiver?.isCurrentUser == true ? "Your Profile" : "Edit Caregiver"))
+        .navigationTitle(caregiver == nil ? "Add Caregiver" : (caregiver?.uuid.uuidString == currentCaregiverID ? "Your Profile" : "Edit Caregiver"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if caregiver == nil {

@@ -59,15 +59,16 @@ BabyTracker/
     Shared/     Reusable rows, avatars, measurement field, notes/photo
 ```
 
-## Syncing with other caregivers (next step)
+## iCloud sync
 
-Data is local-first. The models are already shaped for CloudKit (every property
-has a default and relationships are optional), so the path is:
+The app has the iCloud (CloudKit) and push notification entitlements, with the
+container `iCloud.com.imstudio.BabyTracker`. SwiftData syncs automatically to
+every device signed in to the same Apple ID.
 
-1. Add the iCloud capability with CloudKit and a container, plus Background Modes
-   → Remote notifications.
-2. Pass a `ModelConfiguration(cloudKitDatabase: .private("iCloud.<your id>"))` to
-   the model container. That syncs one person's devices.
-3. For sharing with other caregivers' Apple IDs, use `CKShare` on a shared zone
-   (SwiftData doesn't expose sharing directly yet, so this part goes through
-   Core Data's `NSPersistentCloudKitContainer` or CloudKit APIs).
+In Xcode, after choosing your team, open **Signing & Capabilities → iCloud** and
+make sure the `iCloud.com.imstudio.BabyTracker` container is checked (click **+**
+to create it the first time).
+
+Sharing with other caregivers' Apple IDs (CKShare) is the next step. SwiftData
+doesn't support CloudKit sharing yet, so that part will go through Core Data's
+`NSPersistentCloudKitContainer` sharing APIs.

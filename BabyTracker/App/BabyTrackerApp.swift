@@ -30,14 +30,21 @@ struct RootView: View {
     }
 
     /// Adds the built-in food list and a "Me" caregiver on first launch.
+    /// Data syncs through iCloud, so this runs once per device and the food
+    /// picker hides duplicate names that another device may have seeded.
     private func seedIfNeeded() {
-        if (try? context.fetchCount(FetchDescriptor<Food>())) == 0 {
-            for (name, group) in Food.defaults {
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "didSeedFoods") {
+            let existing = Set(((try? context.fetch(FetchDescriptor<Food>())) ?? []).map(\.name))
+            for (name, group) in Food.defaults where !existing.contains(name) {
                 context.insert(Food(name: name, group: group))
             }
+            defaults.set(true, forKey: "didSeedFoods")
         }
-        if (try? context.fetchCount(FetchDescriptor<Caregiver>())) == 0 {
-            context.insert(Caregiver(name: "Me", relationship: "Parent", isCurrentUser: true))
+        if (defaults.string(forKey: CurrentCaregiver.storageKey) ?? "").isEmpty {
+            let me = Caregiver(name: "Me", relationship: "Parent", isCurrentUser: true)
+            context.insert(me)
+            defaults.set(me.uuid.uuidString, forKey: CurrentCaregiver.storageKey)
         }
     }
 }
