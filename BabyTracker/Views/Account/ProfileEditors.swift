@@ -164,6 +164,16 @@ struct CaregiverEditorView: View {
                     .accessibilityLabel("Relationship suggestions")
                 }
             }
+            if let caregiver {
+                Section {
+                    Button("Delete Caregiver", role: .destructive) {
+                        if caregiver.uuid.uuidString == currentCaregiverID { CurrentCaregiver.clear() }
+                        context.delete(caregiver)
+                        try? context.save()
+                        dismiss()
+                    }
+                }
+            }
         }
         .navigationTitle(caregiver == nil ? (makesCurrentUser ? "Your Profile" : "Add Caregiver") : (caregiver?.uuid.uuidString == currentCaregiverID ? "Your Profile" : "Edit Caregiver"))
         .navigationBarTitleDisplayMode(.inline)

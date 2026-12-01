@@ -169,6 +169,13 @@ struct FamilyView: View {
                 } else {
                     ForEach(caregivers) { caregiver in
                         caregiverRow(caregiver)
+                            .swipeActions {
+                                Button("Delete", role: .destructive) {
+                                    if caregiver.uuid.uuidString == currentCaregiverID { CurrentCaregiver.clear() }
+                                    context.delete(caregiver)
+                                    try? context.save()
+                                }
+                            }
                     }
                 }
 
