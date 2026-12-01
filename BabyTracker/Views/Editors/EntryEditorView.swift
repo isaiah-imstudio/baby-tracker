@@ -38,8 +38,37 @@ struct EntryEditorView: View {
     }
 
     private var lastBottleAmount: Double? {
-        let bottles = childEntries.filter { $0.kind.hasBottle && ($0.amountML ?? 0) > 0 }
+        let bottles = childEntries.filter { $0.kind.hasBottle && ($0.amountML ?? 0) > 0 && $0.milkType != .mixed }
         return (bottles.first { $0.milkType == draft.milkType } ?? bottles.first)?.amountML
+    }
+
+    /// Formula brands used before, most recent first.
+    private var formulaBrands: [String] {
+        var seen = Set<String>()
+        return childEntries.compactMap { entry -> String? in
+            guard entry.kind.hasBottle, !entry.detail.isEmpty, seen.insert(entry.detail.lowercased()).inserted else { return nil }
+            return entry.detail
+        }
+    }
+
+    /// Custom routine names used before.
+    private var customRoutines: [String] {
+        var seen = Set<String>()
+        return allEntries.compactMap { entry -> String? in
+            guard entry.kind == .routine, entry.routine == .other, !entry.detail.isEmpty,
+                  seen.insert(entry.detail.lowercased()).inserted else { return nil }
+            return entry.detail
+        }
+    }
+
+    /// Previous titles of the same kind (medications, symptoms, visits), most recent first.
+    private var previousTitles: [String] {
+        var seen = Set<String>()
+        return childEntries.compactMap { entry -> String? in
+            guard entry.kind == draft.kind, !entry.title.isEmpty,
+                  seen.insert(entry.title.lowercased()).inserted else { return nil }
+            return entry.title
+        }
     }
 
     var body: some View {
@@ -73,14 +102,16 @@ struct EntryEditorView: View {
             .confirmationDialog("Delete this entry?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     if let existing { context.delete(existing) }
+                    try? context.save()
                     dismiss()
                 }
             }
             .onAppear {
                 if existing == nil && draft.kind.hasBottle {
                     let enabled = preferences.prefs.enabledMilkTypes
-                    let lastType = childEntries.first { $0.kind.hasBottle }?.milkType
-                    draft.milkType = lastType.flatMap { enabled.contains($0) ? $0 : nil } ?? enabled[0]
+                    let last = childEntries.first { $0.kind.hasBottle }
+                    draft.milkType = last?.milkType.flatMap { enabled.contains($0) ? $0 : nil } ?? enabled[0]
+                    if draft.milkType == .formula, let brand = formulaBrands.first { draft.detail = brand }
                 }
             }
         }
@@ -99,20 +130,9 @@ struct EntryEditorView: View {
         case .solids:
             SolidsSection(draft: $draft, child: child)
         case .pump:
-            pumpSection
+            pumpSections
         case .diaper:
-            Section {
-                Picker("Type", selection: $draft.diaper) {
-                    ForEach(DiaperType.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            }
-            Section {
-                DatePicker("Time", selection: $draft.start)
-                TextField("Details (optional), e.g. Rash, Blowout", text: $draft.detail)
-            }
+            diaperSections
         case .sleep:
             sleepSection
         case .routine:
@@ -135,12 +155,29 @@ struct EntryEditorView: View {
                                  toDisplay: system.displayLength(cm:), fromDisplay: system.cm(fromDisplay:))
                 DatePicker("Date", selection: $draft.start, displayedComponents: .date)
             }
-        case .medical:
+        case .temperature:
             Section {
-                TextField("Medicine, symptom or visit", text: $draft.title)
-                TextField("Dose (optional)", text: $draft.detail)
                 MeasurementField(title: "Temperature", value: $draft.value, unitLabel: system.temperatureLabel,
                                  toDisplay: system.displayTemperature(c:), fromDisplay: system.celsius(fromDisplay:))
+                DatePicker("Time", selection: $draft.start)
+            }
+        case .medical:
+            titleSection(placeholder: "Medication", suggestions: previousTitles + Suggestions.medications)
+            Section {
+                MeasurementField(title: "Dose", value: $draft.value, unitLabel: "",
+                                 toDisplay: { $0 }, fromDisplay: { $0 })
+                Picker("Unit", selection: $draft.detail) {
+                    ForEach(DoseUnit.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                DatePicker("Time", selection: $draft.start)
+            }
+        case .symptom:
+            titleSection(placeholder: "Symptom", suggestions: previousTitles + Suggestions.symptoms)
+            Section { DatePicker("Time", selection: $draft.start) }
+        case .appointment:
+            titleSection(placeholder: "Reason for visit", suggestions: previousTitles + Suggestions.appointments)
+            Section {
+                TextField("Doctor or clinic (optional)", text: $draft.detail)
                 DatePicker("Time", selection: $draft.start)
             }
         case .vaccine:
@@ -164,27 +201,130 @@ struct EntryEditorView: View {
             if showTime {
                 DatePicker("Time", selection: $draft.start)
             }
-            MeasurementField(title: "Amount", value: $draft.amountML, unitLabel: volumeUnit.label,
-                             toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
-            if draft.milkType == .formula || !draft.detail.isEmpty {
-                TextField("Formula brand (optional)", text: $draft.detail)
+            if draft.milkType == .mixed {
+                MeasurementField(title: "Breast Milk", value: Binding(
+                    get: { draft.breastMilkPartML },
+                    set: { draft.breastMilkPartML = $0; draft.updateMixedTotal() }
+                ), unitLabel: volumeUnit.label,
+                   toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+                MeasurementField(title: "Formula", value: Binding(
+                    get: { draft.formulaML },
+                    set: { draft.formulaML = $0; draft.updateMixedTotal() }
+                ), unitLabel: volumeUnit.label,
+                   toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+                LabeledContent("Total", value: volumeUnit.format(draft.amountML ?? 0))
+            } else {
+                MeasurementField(title: "Amount", value: $draft.amountML, unitLabel: volumeUnit.label,
+                                 toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+                if draft.amountML == nil, let last = lastBottleAmount {
+                    Button("Use last amount: \(volumeUnit.format(last))", systemImage: "arrow.counterclockwise") {
+                        draft.amountML = last
+                    }
+                }
             }
-            if draft.amountML == nil, let last = lastBottleAmount {
-                Button("Use last amount: \(volumeUnit.format(last))", systemImage: "arrow.counterclockwise") {
-                    draft.amountML = last
+            if draft.milkType != .breastMilk {
+                HStack {
+                    TextField("Formula brand", text: $draft.detail)
+                    if !formulaBrands.isEmpty {
+                        Menu {
+                            ForEach(formulaBrands, id: \.self) { brand in
+                                Button(brand) { draft.detail = brand }
+                            }
+                        } label: {
+                            Image(systemName: "list.bullet.circle").imageScale(.large)
+                        }
+                        .accessibilityLabel("Previous formula brands")
+                    }
                 }
             }
         }
     }
 
-    private var pumpSection: some View {
+    @ViewBuilder
+    private var pumpSections: some View {
         Section {
-            DatePicker("Time", selection: $draft.start)
-            MeasurementField(title: "Left", value: $draft.leftML, unitLabel: volumeUnit.label,
-                             toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
-            MeasurementField(title: "Right", value: $draft.rightML, unitLabel: volumeUnit.label,
-                             toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
-            LabeledContent("Total", value: volumeUnit.format((draft.leftML ?? 0) + (draft.rightML ?? 0)))
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(spacing: 10) {
+                    Text(Fmt.stopwatch(pumpElapsed(at: context.date)))
+                        .font(.system(size: 40, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(draft.isPumpTimerRunning ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    Button {
+                        draft.togglePumpTimer()
+                    } label: {
+                        Label(draft.isPumpTimerRunning ? "Stop" : "Start Timer",
+                              systemImage: draft.isPumpTimerRunning ? "stop.fill" : "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+        }
+        Section {
+            DatePicker("Start", selection: Binding(
+                get: { draft.start },
+                set: { draft.start = $0; draft.startWasSetManually = true }
+            ))
+            if !draft.isPumpTimerRunning {
+                DatePicker("End", selection: Binding(
+                    get: { draft.end ?? draft.start },
+                    set: { draft.end = $0 }
+                ), in: draft.start...)
+            }
+        }
+        Section {
+            Picker("Amount", selection: $draft.pumpTotalOnly) {
+                Text("Left & Right").tag(false)
+                Text("Total").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if draft.pumpTotalOnly {
+                MeasurementField(title: "Total", value: $draft.leftML, unitLabel: volumeUnit.label,
+                                 toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+            } else {
+                MeasurementField(title: "Left", value: $draft.leftML, unitLabel: volumeUnit.label,
+                                 toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+                MeasurementField(title: "Right", value: $draft.rightML, unitLabel: volumeUnit.label,
+                                 toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+                LabeledContent("Total", value: volumeUnit.format((draft.leftML ?? 0) + (draft.rightML ?? 0)))
+            }
+        }
+    }
+
+    private func pumpElapsed(at now: Date) -> TimeInterval {
+        if let since = draft.activeSince { return now.timeIntervalSince(since) }
+        guard let end = draft.end else { return 0 }
+        return max(0, end.timeIntervalSince(draft.start))
+    }
+
+    @ViewBuilder
+    private var diaperSections: some View {
+        Section {
+            Picker("Type", selection: $draft.diaper) {
+                ForEach(DiaperType.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
+        Section { DatePicker("Time", selection: $draft.start) }
+        if draft.diaper == .dirty || draft.diaper == .mixed {
+            Section("Color") {
+                ChipGrid(items: DiaperColor.allCases.map { ChipItem(id: $0.rawValue, title: $0.title, swatch: $0.swatch) },
+                         selection: $draft.diaperColors)
+            }
+            Section("Texture") {
+                ChipGrid(items: DiaperTexture.allCases.map { ChipItem(id: $0.rawValue, title: $0.title) },
+                         selection: $draft.diaperTextures)
+            }
+        }
+        Section("Other") {
+            ChipGrid(items: DiaperFlag.allCases.map { ChipItem(id: $0.rawValue, title: $0.title) },
+                     selection: $draft.diaperFlags)
+            if !draft.detail.isEmpty {
+                TextField("Details", text: $draft.detail)
+            }
         }
     }
 
@@ -211,13 +351,26 @@ struct EntryEditorView: View {
             Section {
                 Picker("Routine", selection: $draft.routine) {
                     ForEach(RoutineType.allCases) { type in
-                        Label(type.title, systemImage: type.systemImage).tag(type)
+                        Label(type == .other ? "Custom" : type.title, systemImage: type.systemImage).tag(type)
                     }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                if draft.routine == .other {
+            }
+            if draft.routine == .other {
+                Section("Custom Routine") {
                     TextField("Name", text: $draft.detail)
+                    ForEach(customRoutines, id: \.self) { name in
+                        Button {
+                            draft.detail = name
+                        } label: {
+                            HStack {
+                                Text(name).foregroundStyle(.primary)
+                                Spacer()
+                                if draft.detail == name { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                            }
+                        }
+                    }
                 }
             }
             Section { DatePicker("Time", selection: $draft.start) }
@@ -229,7 +382,7 @@ struct EntryEditorView: View {
             HStack {
                 TextField(placeholder, text: $draft.title)
                 Menu {
-                    ForEach(suggestions, id: \.self) { s in
+                    ForEach(Self.uniqued(suggestions), id: \.self) { s in
                         Button(s) { draft.title = s }
                     }
                 } label: {
@@ -241,6 +394,11 @@ struct EntryEditorView: View {
         }
     }
 
+    private static func uniqued(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.filter { seen.insert($0.lowercased()).inserted }
+    }
+
     private func save() {
         let entry: Entry
         if let existing {
@@ -248,17 +406,61 @@ struct EntryEditorView: View {
         } else {
             entry = Entry(kind: draft.kind, start: draft.start)
             context.insert(entry)
-            entry.child = child
+            entry.assign(to: child)
+            entry.loggedBy = CurrentCaregiver.name(in: context)
         }
         draft.apply(to: entry)
 
         if !draft.foods.isEmpty, let foods = try? context.fetch(FetchDescriptor<Food>()) {
-            let names = Set(draft.foods)
-            for food in foods where names.contains(food.name) {
-                food.lastUsedAt = .now
+            let names = Set(draft.foods.map { $0.lowercased() })
+            for food in foods where names.contains(food.name.lowercased()) {
+                if (food.lastUsedAt ?? .distantPast) < draft.start {
+                    food.lastUsedAt = draft.start
+                    food.modifiedAt = .now
+                }
             }
         }
+        try? context.save()
         dismiss()
+    }
+}
+
+struct ChipItem: Identifiable {
+    let id: String
+    let title: String
+    var swatch: Color? = nil
+}
+
+/// Tap-to-toggle chips for multi-select options.
+struct ChipGrid: View {
+    let items: [ChipItem]
+    @Binding var selection: Set<String>
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+            ForEach(items) { item in
+                let isOn = selection.contains(item.id)
+                Button {
+                    if isOn { selection.remove(item.id) } else { selection.insert(item.id) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if let swatch = item.swatch {
+                            Circle().fill(swatch).frame(width: 12, height: 12)
+                                .overlay(Circle().stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
+                        }
+                        Text(item.title).font(.subheadline)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity)
+                    .background(isOn ? Color.accentColor.opacity(0.18) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .overlay(Capsule().stroke(isOn ? Color.accentColor : Color.clear, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

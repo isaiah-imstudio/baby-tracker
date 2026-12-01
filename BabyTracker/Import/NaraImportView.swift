@@ -123,6 +123,8 @@ struct NaraImportView: View {
                     child = existing
                 } else {
                     child = Child(name: file.childName ?? "Baby", birthdate: file.birthdate ?? file.dateRange?.lowerBound ?? .now)
+                    child.sex = file.sex
+                    child.dueDate = file.dueDate
                     context.insert(child)
                 }
                 importResult = try NaraImporter.run(file, into: child, context: context)

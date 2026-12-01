@@ -112,7 +112,7 @@ extension Entry {
     /// Label for the left side of a row: time, time range, or date.
     var timeLabel: String {
         if kind.isDateOnly { return Fmt.shortDate(start) }
-        if kind == .sleep || kind == .pump, let end {
+        if kind == .sleep || kind == .pump, let end, !isTimerRunning {
             return Fmt.dayAndTime(start) + " – " + Fmt.time(end)
         }
         return Fmt.dayAndTime(start)
@@ -121,18 +121,43 @@ extension Entry {
     func headline() -> String {
         switch kind {
         case .breastfeed: return "Breastfeed"
-        case .bottle: return milkType?.title ?? "Bottle"
+        case .bottle: return milkType?.longTitle ?? "Bottle"
         case .solids: return meal?.title ?? "Solids"
         case .combo: return "Combo Feed"
-        case .pump: return "Pump"
+        case .pump: return isTimerRunning ? "Pumping" : "Pump"
         case .diaper: return diaper?.title ?? "Diaper"
         case .sleep: return isTimerRunning ? "Sleeping" : "Sleep"
         case .routine: return routineTitle
         case .first, .milestone: return title.isEmpty ? kind.title : title
-        case .weight, .height, .headSize: return kind.title
-        case .medical: return title.isEmpty ? "Medical" : title
-        case .vaccine: return title.isEmpty ? "Vaccine" : title
+        case .weight, .height, .headSize, .temperature: return kind.title
+        case .medical, .symptom, .appointment, .vaccine: return title.isEmpty ? kind.title : title
         }
+    }
+
+    func bottleText(volume: VolumeUnit) -> String? {
+        guard let amountML else { return nil }
+        if milkType == .mixed, let formulaML {
+            let breast = max(0, amountML - formulaML)
+            return "\(volume.format(amountML)) (\(volume.format(breast)) breast milk, \(volume.format(formulaML)) formula)"
+        }
+        return volume.format(amountML)
+    }
+
+    var diaperDetailText: String {
+        let colors = diaperColors.compactMap { DiaperColor(rawValue: $0)?.title }
+        let textures = diaperTextures.compactMap { DiaperTexture(rawValue: $0)?.title }
+        let flags = diaperFlags.compactMap { DiaperFlag(rawValue: $0)?.title }
+        var parts: [String] = []
+        if !colors.isEmpty { parts.append(colors.joined(separator: "/")) }
+        if !textures.isEmpty { parts.append(textures.joined(separator: ", ")) }
+        parts.append(contentsOf: flags)
+        if !detail.isEmpty { parts.append(detail) }
+        return parts.joined(separator: " · ")
+    }
+
+    var doseText: String? {
+        guard let value else { return nil }
+        return Fmt.number(value) + (detail.isEmpty ? "" : " " + detail)
     }
 
     func detailText(now: Date = .now, volume: VolumeUnit, system: MeasureSystem) -> String {
@@ -150,31 +175,36 @@ extension Entry {
             } else if let side = lastSide {
                 parts.append(side.title)
             }
-            if kind == .combo, let amountML {
-                parts.append((milkType?.title ?? "Bottle") + " " + volume.format(amountML))
+            if kind == .combo, let bottle = bottleText(volume: volume) {
+                parts.append((milkType?.title ?? "Bottle") + " " + bottle)
             }
         case .bottle:
-            if let amountML { parts.append(volume.format(amountML)) }
+            if let bottle = bottleText(volume: volume) { parts.append(bottle) }
             if !detail.isEmpty { parts.append(detail) }
         case .solids:
             if !foods.isEmpty { parts.append(foods.joined(separator: ", ")) }
         case .pump:
+            if let interval = interval(at: now) {
+                parts.append((isTimerRunning ? "Timer running · " : "") + Fmt.duration(interval.duration, showSeconds: isTimerRunning))
+            }
             if let total = pumpTotalML { parts.append(volume.format(total)) }
             if let l = leftML, let r = rightML { parts.append("L \(volume.format(l)), R \(volume.format(r))") }
         case .sleep:
             if let interval = interval(at: now) { parts.append(Fmt.duration(interval.duration)) }
+        case .diaper:
+            let text = diaperDetailText
+            if !text.isEmpty { parts.append(text) }
         case .weight:
             if let value { parts.append(system.formatWeight(kg: value)) }
         case .height, .headSize:
             if let value { parts.append(system.formatLength(cm: value)) }
-        case .medical:
-            if !detail.isEmpty { parts.append(detail) }
+        case .temperature:
             if let value { parts.append(system.formatTemperature(c: value)) }
-        case .vaccine:
+        case .medical:
+            if let dose = doseText { parts.append(dose) }
+        case .appointment, .vaccine:
             if !detail.isEmpty { parts.append(detail) }
-        case .diaper:
-            if !detail.isEmpty { parts.append(detail) }
-        case .routine, .first, .milestone:
+        case .routine, .first, .milestone, .symptom:
             break
         }
         return parts.joined(separator: " · ")
@@ -185,8 +215,10 @@ extension Entry {
         switch kind {
         case .weight: value.map { system.formatWeight(kg: $0) }
         case .height, .headSize: value.map { system.formatLength(cm: $0) }
+        case .temperature: value.map { system.formatTemperature(c: $0) }
         case .bottle: amountML.map { volume.format($0) }
         case .pump: pumpTotalML.map { volume.format($0) }
+        case .medical: doseText
         default: nil
         }
     }

@@ -18,6 +18,7 @@ struct CategorySection: View {
     private var kinds: [EntryKind] { preferences.prefs.enabledKinds(in: category) }
     private var visibleEntries: [Entry] { entries.filter { kinds.contains($0.kind) } }
     private var runningSleep: Entry? { visibleEntries.first { $0.kind == .sleep && $0.isTimerRunning } }
+    private var runningPump: Entry? { visibleEntries.first { $0.kind == .pump && $0.isTimerRunning } }
 
     private var todayEntries: [Entry] {
         let startOfToday = Calendar.current.startOfDay(for: .now)
@@ -58,10 +59,35 @@ struct CategorySection: View {
 
     @ViewBuilder
     private var addControl: some View {
-        if category == .sleep {
+        if category == .pump {
+            if let running = runningPump {
+                Button {
+                    running.end = .now
+                    running.activeSince = nil
+                    running.modifiedAt = .now
+                    try? context.save()
+                    open(.edit(running))
+                } label: {
+                    Label("Stop Pump Timer", systemImage: "stop.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(category.color)
+            } else {
+                Menu {
+                    Button("Start Pump Timer", systemImage: "timer") { startTimer(.pump) }
+                    Button("Log Pump Session", systemImage: "plus") { open(.new(.pump)) }
+                } label: {
+                    Label("Add Pump", systemImage: "plus.circle.fill")
+                }
+            }
+        } else if category == .sleep {
             if let running = runningSleep {
                 Button {
                     running.end = .now
+                    running.modifiedAt = .now
+                    try? context.save()
                 } label: {
                     Label("Stop Sleep Timer", systemImage: "stop.circle.fill")
                         .labelStyle(.titleAndIcon)
@@ -71,7 +97,7 @@ struct CategorySection: View {
                 .tint(category.color)
             } else {
                 Menu {
-                    Button("Start Sleep Timer", systemImage: "timer") { startSleep() }
+                    Button("Start Sleep Timer", systemImage: "timer") { startTimer(.sleep) }
                     Button("Log Past Sleep", systemImage: "plus") { open(.new(.sleep)) }
                 } label: {
                     Label("Add Sleep", systemImage: "plus.circle.fill")
@@ -94,10 +120,13 @@ struct CategorySection: View {
         }
     }
 
-    private func startSleep() {
-        let entry = Entry(kind: .sleep, start: .now)
+    private func startTimer(_ kind: EntryKind) {
+        let entry = Entry(kind: kind, start: .now)
         context.insert(entry)
-        entry.child = child
+        entry.assign(to: child)
+        entry.loggedBy = CurrentCaregiver.name(in: context)
+        if kind == .pump { entry.activeSince = entry.start }
+        try? context.save()
     }
 
     // MARK: Feed, pump, diaper, sleep, routine
@@ -140,6 +169,7 @@ struct CategorySection: View {
                 }
                 .onDelete { offsets in
                     for index in offsets { context.delete(today[index]) }
+                    try? context.save()
                 }
             }
         }
@@ -241,7 +271,7 @@ struct CategorySection: View {
     private func metricSubtitle(_ latest: Entry?) -> String {
         guard let latest else { return "No entries yet" }
         switch latest.kind {
-        case .milestone, .medical, .vaccine:
+        case .milestone, .medical, .symptom, .appointment, .vaccine:
             return latest.headline() + " · " + Fmt.shortDate(latest.start)
         default:
             return Fmt.shortDate(latest.start)

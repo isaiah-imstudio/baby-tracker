@@ -50,6 +50,26 @@ struct ChildAvatar: View {
 /// Kept per device because caregiver records sync between people.
 enum CurrentCaregiver {
     static let storageKey = "currentCaregiverID"
+
+    static func current(in context: ModelContext) -> Caregiver? {
+        guard let id = UUID(uuidString: UserDefaults.standard.string(forKey: storageKey) ?? "") else { return nil }
+        var descriptor = FetchDescriptor<Caregiver>(predicate: #Predicate<Caregiver> { $0.uuid == id })
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
+    /// The name to record as "logged by" on new entries.
+    static func name(in context: ModelContext) -> String {
+        current(in: context)?.name ?? ""
+    }
+
+    static func set(_ caregiver: Caregiver) {
+        UserDefaults.standard.set(caregiver.uuid.uuidString, forKey: storageKey)
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: storageKey)
+    }
 }
 
 /// Toolbar menu for switching between children. Hidden when there is only one.

@@ -113,6 +113,8 @@ struct NaraFile {
     let records: [NaraRecord]
     let childName: String?
     let birthdate: Date?
+    let dueDate: Date?
+    let sex: Sex
     let caregiverNames: [String]
 
     var counts: [TypeCount] {
@@ -137,6 +139,8 @@ struct NaraFile {
         var records: [NaraRecord] = []
         var profileName: String?
         var birthdate: Date?
+        var dueDate: Date?
+        var sex: Sex = .unspecified
         var caregivers: [String] = []
 
         let dayFormatter = DateFormatter()
@@ -156,6 +160,8 @@ struct NaraFile {
                 if record["[Profile] Type"].isEmpty || record["[Profile] Type"].uppercased() == "CHILD" {
                     profileName = record["Profile Name"]
                     birthdate = dayFormatter.date(from: record["[Profile] Birth Date"])
+                    dueDate = dayFormatter.date(from: record["[Profile] Birth Date (Adjusted)"])
+                    sex = Sex(rawValue: record["[Profile] Sex"].lowercased()) ?? .unspecified
                 }
                 continue
             }
@@ -167,11 +173,12 @@ struct NaraFile {
             profileName = names.max { $0.value.count < $1.value.count }?.key
         }
 
-        return NaraFile(records: records, childName: profileName, birthdate: birthdate, caregiverNames: caregivers)
+        return NaraFile(records: records, childName: profileName, birthdate: birthdate,
+                        dueDate: dueDate, sex: sex, caregiverNames: caregivers)
     }
 }
 
-/// Converts one Nara row into zero or more entries (a mixed bottle becomes two).
+/// Converts one Nara row into zero or more entries (a growth row can hold several measurements).
 enum NaraMapper {
     struct Output {
         var entries: [Entry] = []
@@ -198,26 +205,16 @@ enum NaraMapper {
             let entry = make(r.type == "Breastfeed" ? .breastfeed : .combo)
             entry.leftSeconds = r.number("\(prefix) Left Duration (Seconds)") ?? 0
             entry.rightSeconds = r.number("\(prefix) Right Duration (Seconds)") ?? 0
+            entry.beginSideRaw = side(r["\(prefix) Begin Side"])?.rawValue
             entry.lastSideRaw = (side(r["\(prefix) End Side"]) ?? side(r["\(prefix) Begin Side"]))?.rawValue
             entry.end = start.addingTimeInterval(entry.leftSeconds + entry.rightSeconds)
-            if r.type == "Combo Feed" {
-                let bottle = bottleParts(r, prefix: prefix)
-                let total = bottle.reduce(0.0) { $0 + ($1.ml ?? 0) }
-                entry.amountML = total > 0 ? total : nil
-                entry.milkTypeRaw = (bottle.count == 1 ? bottle[0].type : .formula).rawValue
-                entry.detail = r["\(prefix) Formula Name"]
-            }
+            if r.type == "Combo Feed" { applyBottle(r, prefix: prefix, to: entry) }
             out.entries.append(entry)
 
         case "Bottle Feed":
-            let parts = bottleParts(r, prefix: "[Bottle Feed]")
-            for part in parts {
-                let entry = make(.bottle, suffix: parts.count > 1 ? "#\(part.type.rawValue)" : "")
-                entry.milkTypeRaw = part.type.rawValue
-                entry.amountML = part.ml
-                if part.type == .formula { entry.detail = r["[Bottle Feed] Formula Name"] }
-                out.entries.append(entry)
-            }
+            let entry = make(.bottle)
+            applyBottle(r, prefix: "[Bottle Feed]", to: entry)
+            out.entries.append(entry)
 
         case "Solid Feed":
             let entry = make(.solids)
@@ -237,10 +234,16 @@ enum NaraMapper {
                 : type.contains("dirty") ? .dirty
                 : type.contains("dry") ? .dry : .wet
             entry.diaperRaw = diaper.rawValue
-            entry.detail = [r["[Diaper] Dirty Color"], r["[Diaper] Dirty Texture"], r["[Diaper] Detail"]]
-                .filter { !$0.isEmpty }
-                .map { $0.lowercased().capitalized }
-                .joined(separator: " · ")
+            let colors = words(r["[Diaper] Dirty Color"])
+            let textures = words(r["[Diaper] Dirty Texture"])
+            let flags = words(r["[Diaper] Detail"])
+            entry.diaperColors = DiaperColor.allCases.map(\.rawValue).filter { colors.contains($0) }
+            entry.diaperTextures = DiaperTexture.allCases.map(\.rawValue).filter { textures.contains($0) }
+            entry.diaperFlags = DiaperFlag.allCases.map(\.rawValue).filter { flags.contains($0) }
+            let unknown = (colors + textures + flags).filter { word in
+                DiaperColor(rawValue: word) == nil && DiaperTexture(rawValue: word) == nil && DiaperFlag(rawValue: word) == nil
+            }
+            entry.detail = unknown.map(\.capitalized).joined(separator: ", ")
             out.entries.append(entry)
 
         case "Sleep":
@@ -309,19 +312,49 @@ enum NaraMapper {
             out.entries.append(entry)
 
         case "Medical":
-            let entry = make(.medical)
-            let meds = r["[Medical] Medication"].components(separatedBy: .newlines).filter { !$0.isEmpty }
-            let parsed = meds.map(parseMedication)
-            entry.title = parsed.map(\.name).joined(separator: ", ")
-            entry.detail = parsed.compactMap(\.dose).joined(separator: ", ")
-            if entry.title.isEmpty {
-                entry.title = firstNonEmpty(r["[Medical] Symptom"], r["[Medical] Appointment"], r["[Medical] Vaccine"],
-                                            r["[Medical] Temperature"].isEmpty ? "Medical" : "Temperature")
+            // One Nara medical row can hold medications, a temperature, symptoms and a visit.
+            let meds = r["[Medical] Medication"].components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            for (index, line) in meds.enumerated() {
+                let med = parseMedication(line)
+                let entry = make(.medical, suffix: "#med\(index)")
+                entry.title = med.name
+                entry.value = med.amount
+                entry.detail = med.amount == nil ? "" : med.unit
+                out.entries.append(entry)
             }
             if let temp = r.number("[Medical] Temperature") {
+                let entry = make(.temperature, suffix: "#temp")
                 entry.value = r["[Medical] Temperature Unit"].uppercased().hasPrefix("F") ? (temp - 32) * 5 / 9 : temp
+                out.entries.append(entry)
             }
-            out.entries.append(entry)
+            let symptoms = r["[Medical] Symptom"].components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            for (index, symptom) in symptoms.enumerated() {
+                let entry = make(.symptom, suffix: "#symptom\(index)")
+                entry.title = symptom.lowercased().capitalized
+                out.entries.append(entry)
+            }
+            let appointment = firstNonEmpty(r["[Medical] Appointment"], r["[Medical] Doctor Visit"])
+            if !appointment.isEmpty {
+                let entry = make(.appointment, suffix: "#visit")
+                entry.title = appointment
+                out.entries.append(entry)
+            }
+            let vaccine = r["[Medical] Vaccine"]
+            if !vaccine.isEmpty {
+                let entry = make(.vaccine, suffix: "#vaccine")
+                entry.title = vaccine
+                out.entries.append(entry)
+            }
+            if out.entries.isEmpty {
+                let entry = make(.symptom)
+                entry.title = firstNonEmpty(r["Note"], "Medical note")
+                entry.notes = entry.title == r["Note"] ? "" : r["Note"]
+                out.entries.append(entry)
+            }
 
         case "Vaccine":
             let entry = make(.vaccine)
@@ -341,24 +374,43 @@ enum NaraMapper {
         return nil
     }
 
-    private static func bottleParts(_ r: NaraRecord, prefix: String) -> [(type: MilkType, ml: Double?)] {
+    /// Fills milk type, amount and formula brand. Breast milk plus formula becomes one mixed bottle.
+    private static func applyBottle(_ r: NaraRecord, prefix: String, to entry: Entry) {
         let breast = r.volumeML("\(prefix) Breast Milk Volume", unitKey: "\(prefix) Breast Milk Volume Unit")
         let formula = r.volumeML("\(prefix) Formula Volume", unitKey: "\(prefix) Formula Volume Unit")
         let generic = r.volumeML("\(prefix) Volume", unitKey: "\(prefix) Volume Unit")
         let type = r["\(prefix) Type"].lowercased()
+        let brand = r["\(prefix) Formula Name"]
 
-        var parts: [(type: MilkType, ml: Double?)] = []
-        if breast != nil || (type.contains("breast") && formula == nil) {
-            parts.append((type: .breastMilk, ml: breast ?? generic))
+        let milk: MilkType
+        if breast != nil && formula != nil {
+            milk = .mixed
+        } else if breast != nil {
+            milk = .breastMilk
+        } else if formula != nil {
+            milk = .formula
+        } else if type.contains("breast") && type.contains("formula") {
+            milk = .mixed
+        } else if type.contains("breast") {
+            milk = .breastMilk
+        } else if type.contains("formula") || !brand.isEmpty {
+            milk = .formula
+        } else {
+            milk = .breastMilk
         }
-        if formula != nil || (type.contains("formula") && breast == nil && !type.contains("breast")) {
-            parts.append((type: .formula, ml: formula ?? (parts.isEmpty ? generic : nil)))
-        }
-        if parts.isEmpty {
-            let guess: MilkType = r["\(prefix) Formula Name"].isEmpty ? .breastMilk : .formula
-            parts.append((type: guess, ml: generic))
-        }
-        return parts
+
+        entry.milkTypeRaw = milk.rawValue
+        let total = (breast ?? 0) + (formula ?? 0)
+        entry.amountML = total > 0 ? total : generic
+        entry.formulaML = milk == .mixed ? formula : nil
+        entry.detail = milk == .breastMilk ? "" : brand
+    }
+
+    /// "BROWN GREEN" → ["brown", "green"]; "Blowout Rash" → ["blowout", "rash"]
+    private static func words(_ value: String) -> [String] {
+        value.lowercased()
+            .components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",")))
+            .filter { !$0.isEmpty }
     }
 
     /// "Udon: foodCategoryKey=GRAIN" → ("Udon", .grain); "Carrot" → ("Carrot", nil)
@@ -378,16 +430,17 @@ enum NaraMapper {
         return (name, group)
     }
 
-    /// "Children's Tylenol, 3.75 (ML)" → ("Children's Tylenol", "3.75 mL")
-    private static func parseMedication(_ line: String) -> (name: String, dose: String?) {
+    /// "Children's Tylenol, 3.75 (ML)" → ("Children's Tylenol", 3.75, "mL")
+    private static func parseMedication(_ line: String) -> (name: String, amount: Double?, unit: String) {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard let open = trimmed.lastIndex(of: "("), trimmed.hasSuffix(")"),
-              let comma = trimmed[..<open].lastIndex(of: ",") else { return (trimmed, nil) }
+              let comma = trimmed[..<open].lastIndex(of: ",") else { return (trimmed, nil, "") }
         let name = trimmed[..<comma].trimmingCharacters(in: .whitespaces)
         let amount = trimmed[trimmed.index(after: comma)..<open].trimmingCharacters(in: .whitespaces)
-        let unit = trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)]
-        let unitText = unit.uppercased() == "ML" ? "mL" : unit.lowercased()
-        return (name, amount.isEmpty ? nil : "\(amount) \(unitText)")
+        let unit = String(trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)])
+        let unitText = DoseUnit.allCases.first { $0.rawValue.caseInsensitiveCompare(unit) == .orderedSame }?.rawValue
+            ?? unit.lowercased()
+        return (name, Double(amount.replacingOccurrences(of: ",", with: ".")), unitText)
     }
 
     private static func firstNonEmpty(_ values: String...) -> String {
@@ -416,7 +469,8 @@ enum NaraImporter {
 
         let caregiverNames = Set(try context.fetch(FetchDescriptor<Caregiver>()).map { $0.name.lowercased() })
         for name in file.caregiverNames where !caregiverNames.contains(name.lowercased()) {
-            context.insert(Caregiver(name: name))
+            let caregiver = Caregiver(name: name)
+            context.insert(caregiver)
         }
 
         for record in file.records {
@@ -431,7 +485,7 @@ enum NaraImporter {
                     continue
                 }
                 context.insert(entry)
-                entry.child = child
+                entry.assign(to: child)
                 result.imported += 1
             }
             for food in output.foods {
@@ -446,6 +500,7 @@ enum NaraImporter {
                 }
                 if let start = record.start, (model.lastUsedAt ?? .distantPast) < start {
                     model.lastUsedAt = start
+                    model.modifiedAt = .now
                 }
             }
         }

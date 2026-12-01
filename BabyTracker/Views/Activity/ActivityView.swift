@@ -62,6 +62,11 @@ struct ActivityView: View {
                         Text("Age \(child.ageDescription())")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                        if let adjusted = child.adjustedAgeDescription() {
+                            Text("Adjusted \(adjusted)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.vertical, 2)

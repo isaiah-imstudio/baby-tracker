@@ -1,16 +1,23 @@
 import Foundation
 import SwiftData
 
-// All stored properties have defaults and every relationship is optional so the
-// schema stays compatible with CloudKit-backed SwiftData when sync is added.
+// Models sync to CloudKit through FamilySync (CKSyncEngine). Each one has:
+// - `uuid`, kept after deletion so the deletion can be sent to CloudKit,
+// - `modifiedAt`, used to resolve conflicting edits,
+// - `ckSystemFields`, the last CloudKit record metadata we saw.
 
 @Model
 final class Child {
-    var uuid: UUID = UUID()
+    @Attribute(.preserveValueOnDeletion) var uuid: UUID = UUID()
     var name: String = ""
     var birthdate: Date = Date.now
+    /// Due date, for babies born early. When set, adjusted age is shown too.
+    var dueDate: Date?
+    var sexRaw: String = ""
     @Attribute(.externalStorage) var photoData: Data?
     var createdAt: Date = Date.now
+    var modifiedAt: Date = Date.now
+    var ckSystemFields: Data?
 
     @Relationship(deleteRule: .cascade, inverse: \Entry.child)
     var entries: [Entry]? = []
@@ -21,9 +28,20 @@ final class Child {
         self.photoData = photoData
     }
 
+    var sex: Sex {
+        get { Sex(rawValue: sexRaw) ?? .unspecified }
+        set { sexRaw = newValue.rawValue }
+    }
+
     /// Short age like "10m 1w", "3w 2d" or "2y 4m".
     func ageDescription(at now: Date = .now) -> String {
         Self.ageDescription(birthdate: birthdate, now: now)
+    }
+
+    /// Age counted from the due date, for babies born early.
+    func adjustedAgeDescription(at now: Date = .now) -> String? {
+        guard let dueDate, dueDate > birthdate, dueDate < now else { return nil }
+        return Self.ageDescription(birthdate: dueDate, now: now)
     }
 
     static func ageDescription(birthdate: Date, now: Date = .now) -> String {
@@ -44,27 +62,33 @@ final class Child {
 
 @Model
 final class Caregiver {
-    var uuid: UUID = UUID()
+    @Attribute(.preserveValueOnDeletion) var uuid: UUID = UUID()
     var name: String = ""
     var relationship: String = ""
     var email: String = ""
-    var isCurrentUser: Bool = false
+    /// CloudKit user record name of the person, when known. Links a caregiver
+    /// to a share participant so the Family screen can show who has joined.
+    var cloudUserID: String = ""
     var createdAt: Date = Date.now
+    var modifiedAt: Date = Date.now
+    var ckSystemFields: Data?
 
-    init(name: String, relationship: String = "", email: String = "", isCurrentUser: Bool = false) {
+    init(name: String, relationship: String = "", email: String = "") {
         self.name = name
         self.relationship = relationship
         self.email = email
-        self.isCurrentUser = isCurrentUser
     }
 }
 
 @Model
 final class Food {
+    @Attribute(.preserveValueOnDeletion) var uuid: UUID = UUID()
     var name: String = ""
     var groupRaw: String = FoodGroup.other.rawValue
     var isCustom: Bool = false
     var lastUsedAt: Date?
+    var modifiedAt: Date = Date.now
+    var ckSystemFields: Data?
 
     init(name: String, group: FoodGroup, isCustom: Bool = false) {
         self.name = name
@@ -98,7 +122,7 @@ final class Food {
 /// everything on one timeline; fields that don't apply to a kind stay nil/empty.
 @Model
 final class Entry {
-    var uuid: UUID = UUID()
+    @Attribute(.preserveValueOnDeletion) var uuid: UUID = UUID()
     var kindRaw: String = EntryKind.diaper.rawValue
     var start: Date = Date.now
     /// End of a timed activity. For sleep, nil means the timer is still running.
@@ -106,23 +130,30 @@ final class Entry {
     var notes: String = ""
     @Attribute(.externalStorage) var photoData: Data?
     var createdAt: Date = Date.now
-    /// Caregiver who logged it (filled in for imported entries).
+    var modifiedAt: Date = Date.now
+    var ckSystemFields: Data?
+    /// Name of the caregiver who logged it.
     var loggedBy: String = ""
     /// Source record id for imported entries, so re-importing skips duplicates.
     var importKey: String = ""
 
     var child: Child?
+    /// The child's uuid, kept alongside the relationship for syncing.
+    var childID: String = ""
 
-    // Breastfeeding timer
+    // Breastfeeding timer (also used for combo feeds)
     var leftSeconds: Double = 0
     var rightSeconds: Double = 0
     var activeSideRaw: String?
+    /// When the running timer started (breastfeeding side or pump).
     var activeSince: Date?
+    var beginSideRaw: String?
     var lastSideRaw: String?
 
-    // Bottle
+    // Bottle: amountML is the total; formulaML is the formula part of a mixed bottle.
     var milkTypeRaw: String?
     var amountML: Double?
+    var formulaML: Double?
 
     // Solids
     var mealRaw: String?
@@ -134,12 +165,15 @@ final class Entry {
 
     // Diaper
     var diaperRaw: String?
+    var diaperColors: [String] = []
+    var diaperTextures: [String] = []
+    var diaperFlags: [String] = []
 
-    // Routine type, first/milestone/medicine/vaccine name
+    /// Routine type, first/milestone title, medication/symptom/visit/vaccine name.
     var title: String = ""
-    /// Growth value (kg or cm) or temperature (°C) for medical entries.
+    /// Growth (kg or cm), temperature (°C) or medication dose amount.
     var value: Double?
-    /// Dose or other free-form detail.
+    /// Formula brand, dose unit, routine name, or other free-form detail.
     var detail: String = ""
 
     init(kind: EntryKind, start: Date = .now) {
@@ -151,6 +185,7 @@ final class Entry {
     var category: ActivityCategory { kind.category }
 
     var activeSide: BreastSide? { activeSideRaw.flatMap(BreastSide.init(rawValue:)) }
+    var beginSide: BreastSide? { beginSideRaw.flatMap(BreastSide.init(rawValue:)) }
     var lastSide: BreastSide? { lastSideRaw.flatMap(BreastSide.init(rawValue:)) }
     var milkType: MilkType? { milkTypeRaw.flatMap(MilkType.init(rawValue:)) }
     var meal: MealType? { mealRaw.flatMap(MealType.init(rawValue:)) }
@@ -164,6 +199,7 @@ final class Entry {
         switch kind {
         case .breastfeed, .combo: activeSide != nil
         case .sleep: end == nil
+        case .pump: activeSince != nil
         default: false
         }
     }
@@ -186,8 +222,12 @@ final class Entry {
         case .breastfeed, .combo:
             let total = breastSeconds(at: now)
             return total > 0 ? DateInterval(start: start, duration: total) : nil
-        case .sleep, .pump:
-            guard let endDate = end ?? (kind == .sleep ? now : nil), endDate > start else { return nil }
+        case .sleep:
+            let endDate = end ?? now
+            return endDate > start ? DateInterval(start: start, end: endDate) : nil
+        case .pump:
+            let endDate = activeSince != nil ? now : end
+            guard let endDate, endDate > start else { return nil }
             return DateInterval(start: start, end: endDate)
         default:
             return nil
@@ -199,8 +239,23 @@ final class Entry {
         return (leftML ?? 0) + (rightML ?? 0)
     }
 
+    var breastMilkML: Double? {
+        guard let amountML else { return nil }
+        switch milkType {
+        case .formula: return nil
+        case .mixed: return max(0, amountML - (formulaML ?? 0))
+        default: return amountML
+        }
+    }
+
     var routineTitle: String {
         if let routine, routine != .other { return routine.title }
         return detail.isEmpty ? "Routine" : detail
+    }
+
+    /// Sets the child relationship and the synced child id together.
+    func assign(to child: Child?) {
+        self.child = child
+        self.childID = child?.uuid.uuidString ?? ""
     }
 }

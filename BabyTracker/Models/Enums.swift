@@ -59,7 +59,7 @@ enum EntryKind: String, CaseIterable, Identifiable, Codable {
     case routine
     case first
     case weight, height, headSize, milestone
-    case medical, vaccine
+    case medical, temperature, symptom, appointment, vaccine
 
     var id: String { rawValue }
 
@@ -72,7 +72,7 @@ enum EntryKind: String, CaseIterable, Identifiable, Codable {
         case .routine: .routine
         case .first: .firsts
         case .weight, .height, .headSize, .milestone: .growth
-        case .medical, .vaccine: .health
+        case .medical, .temperature, .symptom, .appointment, .vaccine: .health
         }
     }
 
@@ -91,7 +91,10 @@ enum EntryKind: String, CaseIterable, Identifiable, Codable {
         case .height: "Height"
         case .headSize: "Head Size"
         case .milestone: "Milestone"
-        case .medical: "Medical"
+        case .medical: "Medication"
+        case .temperature: "Temperature"
+        case .symptom: "Symptom"
+        case .appointment: "Doctor Visit"
         case .vaccine: "Vaccine"
         }
     }
@@ -112,6 +115,9 @@ enum EntryKind: String, CaseIterable, Identifiable, Codable {
         case .headSize: "circle.dashed"
         case .milestone: "flag.fill"
         case .medical: "pills.fill"
+        case .temperature: "thermometer.medium"
+        case .symptom: "allergens"
+        case .appointment: "stethoscope"
         case .vaccine: "syringe.fill"
         }
     }
@@ -139,9 +145,69 @@ enum BreastSide: String, CaseIterable, Identifiable, Codable {
 }
 
 enum MilkType: String, CaseIterable, Identifiable, Codable {
-    case breastMilk, formula
+    case breastMilk, formula, mixed
     var id: String { rawValue }
-    var title: String { self == .breastMilk ? "Breast Milk" : "Formula" }
+    var title: String {
+        switch self {
+        case .breastMilk: "Breast Milk"
+        case .formula: "Formula"
+        case .mixed: "Both"
+        }
+    }
+    var longTitle: String { self == .mixed ? "Breast Milk + Formula" : title }
+}
+
+enum Sex: String, CaseIterable, Identifiable {
+    case unspecified = "", female, male
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .unspecified: "Not Set"
+        case .female: "Girl"
+        case .male: "Boy"
+        }
+    }
+}
+
+enum DiaperColor: String, CaseIterable, Identifiable {
+    case yellow, green, brown, black, red, white
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var swatch: Color {
+        switch self {
+        case .yellow: Color(red: 0.93, green: 0.78, blue: 0.25)
+        case .green: Color(red: 0.42, green: 0.55, blue: 0.22)
+        case .brown: Color(red: 0.50, green: 0.33, blue: 0.18)
+        case .black: Color(red: 0.12, green: 0.12, blue: 0.12)
+        case .red: Color(red: 0.75, green: 0.18, blue: 0.15)
+        case .white: Color(red: 0.92, green: 0.90, blue: 0.85)
+        }
+    }
+}
+
+enum DiaperTexture: String, CaseIterable, Identifiable {
+    case runny = "run", mushy = "mush", mucous, pebbly = "pebble", solid
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .runny: "Runny"
+        case .mushy: "Mushy"
+        case .mucous: "Mucousy"
+        case .pebbly: "Pebbles"
+        case .solid: "Solid"
+        }
+    }
+}
+
+enum DiaperFlag: String, CaseIterable, Identifiable {
+    case rash, blowout
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+enum DoseUnit: String, CaseIterable, Identifiable {
+    case ml = "mL", mg, drops, tablet, puff, dose
+    var id: String { rawValue }
 }
 
 enum MealType: String, CaseIterable, Identifiable, Codable {
@@ -254,6 +320,17 @@ enum Suggestions {
         "Holds head up", "Rolls over", "Sits without support", "Crawls",
         "Pulls to stand", "Cruises furniture", "Walks independently",
         "Says mama/dada", "Points at things", "Uses a spoon",
+    ]
+    static let medications = [
+        "Acetaminophen (Tylenol)", "Ibuprofen (Motrin)", "Vitamin D", "Iron", "Probiotic",
+        "Gripe Water", "Simethicone (Gas Drops)", "Amoxicillin", "Saline Drops",
+    ]
+    static let symptoms = [
+        "Fever", "Cough", "Runny nose", "Congestion", "Rash", "Vomiting", "Diarrhea",
+        "Constipation", "Teething", "Fussy", "Ear pulling", "Reflux",
+    ]
+    static let appointments = [
+        "Well visit", "Sick visit", "Vaccines", "Dentist", "Specialist", "Urgent care",
     ]
     static let vaccines = [
         "Hepatitis B", "Rotavirus", "DTaP", "Hib", "Pneumococcal (PCV)", "Polio (IPV)",

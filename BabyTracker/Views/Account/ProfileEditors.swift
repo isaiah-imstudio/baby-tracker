@@ -12,6 +12,9 @@ struct ChildEditorView: View {
 
     @State private var name = ""
     @State private var birthdate = Date.now
+    @State private var sex: Sex = .unspecified
+    @State private var bornEarly = false
+    @State private var dueDate = Date.now
     @State private var photoData: Data?
     @State private var pickerItem: PhotosPickerItem?
     @State private var loaded = false
@@ -38,8 +41,24 @@ struct ChildEditorView: View {
                 TextField("Name", text: $name)
                     .textContentType(.givenName)
                 DatePicker("Birthdate", selection: $birthdate, in: ...Date.now, displayedComponents: .date)
+                Picker("Sex", selection: $sex) {
+                    ForEach(Sex.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
                 if child != nil {
                     LabeledContent("Age", value: Child.ageDescription(birthdate: birthdate))
+                }
+            }
+            Section {
+                Toggle("Born Early", isOn: $bornEarly.animation())
+                if bornEarly {
+                    DatePicker("Due Date", selection: $dueDate, displayedComponents: .date)
+                    if dueDate > birthdate {
+                        LabeledContent("Adjusted Age", value: Child.ageDescription(birthdate: dueDate))
+                    }
+                }
+            } footer: {
+                if bornEarly {
+                    Text("Adjusted age counts from the due date and is shown next to the actual age.")
                 }
             }
         }
@@ -68,6 +87,11 @@ struct ChildEditorView: View {
                 name = child.name
                 birthdate = child.birthdate
                 photoData = child.photoData
+                sex = child.sex
+                if let due = child.dueDate {
+                    bornEarly = true
+                    dueDate = due
+                }
             }
             loaded = true
         }
@@ -93,17 +117,24 @@ struct ChildEditorView: View {
             child.name = trimmedName
             child.birthdate = birthdate
             child.photoData = photoData
+            child.sex = sex
+            child.dueDate = bornEarly ? dueDate : nil
+            child.modifiedAt = .now
         } else {
             let newChild = Child(name: trimmedName, birthdate: birthdate, photoData: photoData)
+            newChild.sex = sex
+            newChild.dueDate = bornEarly ? dueDate : nil
             context.insert(newChild)
             selectedChildID = newChild.uuid.uuidString
         }
+        try? context.save()
         dismiss()
     }
 }
 
 struct CaregiverEditorView: View {
     let caregiver: Caregiver?
+    var makesCurrentUser = false
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -111,7 +142,6 @@ struct CaregiverEditorView: View {
 
     @State private var name = ""
     @State private var relationship = ""
-    @State private var email = ""
     @State private var loaded = false
 
     private static let relationships = ["Parent", "Grandparent", "Nanny", "Babysitter", "Relative", "Friend"]
@@ -134,17 +164,8 @@ struct CaregiverEditorView: View {
                     .accessibilityLabel("Relationship suggestions")
                 }
             }
-            Section {
-                TextField("Email (optional)", text: $email)
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } footer: {
-                Text("Saved for inviting them once iCloud sharing is available.")
-            }
         }
-        .navigationTitle(caregiver == nil ? "Add Caregiver" : (caregiver?.uuid.uuidString == currentCaregiverID ? "Your Profile" : "Edit Caregiver"))
+        .navigationTitle(caregiver == nil ? (makesCurrentUser ? "Your Profile" : "Add Caregiver") : (caregiver?.uuid.uuidString == currentCaregiverID ? "Your Profile" : "Edit Caregiver"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if caregiver == nil {
@@ -160,7 +181,6 @@ struct CaregiverEditorView: View {
             if let caregiver {
                 name = caregiver.name
                 relationship = caregiver.relationship
-                email = caregiver.email
             }
             loaded = true
         }
@@ -168,14 +188,16 @@ struct CaregiverEditorView: View {
 
     private func save() {
         let relationshipValue = relationship.trimmingCharacters(in: .whitespaces)
-        let emailValue = email.trimmingCharacters(in: .whitespaces)
         if let caregiver {
             caregiver.name = trimmedName
             caregiver.relationship = relationshipValue
-            caregiver.email = emailValue
+            caregiver.modifiedAt = .now
         } else {
-            context.insert(Caregiver(name: trimmedName, relationship: relationshipValue, email: emailValue))
+            let newCaregiver = Caregiver(name: trimmedName, relationship: relationshipValue)
+            context.insert(newCaregiver)
+            if makesCurrentUser { CurrentCaregiver.set(newCaregiver) }
         }
+        try? context.save()
         dismiss()
     }
 }

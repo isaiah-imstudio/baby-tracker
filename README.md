@@ -59,16 +59,19 @@ BabyTracker/
     Shared/     Reusable rows, avatars, measurement field, notes/photo
 ```
 
-## iCloud sync
+## iCloud sync and family sharing
 
-The app has the iCloud (CloudKit) and push notification entitlements, with the
-container `iCloud.com.imstudio.BabyTracker`. SwiftData syncs automatically to
-every device signed in to the same Apple ID.
+Requires iOS 18. Data is stored locally with SwiftData and synced by
+`Sync/FamilySync.swift` using `CKSyncEngine`, so it can be shared:
+
+- The person who sets up the family keeps everything in a `Family` zone in their
+  private iCloud database, with a zone-wide `CKShare`.
+- **Account → Family → Invite Caregiver** opens the system share sheet. Invited
+  caregivers tap the link, confirm joining, and then read and log entries
+  through their shared database. Each entry records who logged it.
+- Conflicts resolve to the most recently modified copy.
 
 In Xcode, after choosing your team, open **Signing & Capabilities → iCloud** and
 make sure the `iCloud.com.imstudio.BabyTracker` container is checked (click **+**
-to create it the first time).
-
-Sharing with other caregivers' Apple IDs (CKShare) is the next step. SwiftData
-doesn't support CloudKit sharing yet, so that part will go through Core Data's
-`NSPersistentCloudKitContainer` sharing APIs.
+to create it if it's missing). Sharing only works once the CloudKit schema has
+been deployed to Production in the CloudKit Console for TestFlight builds.
