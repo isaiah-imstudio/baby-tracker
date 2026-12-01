@@ -99,8 +99,18 @@ struct CategoryIcon: View {
     var size: CGFloat = 30
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: size * 0.5, weight: .semibold))
+        Group {
+            if Image.isAppIcon(systemImage) {
+                Image(systemImage)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size * 0.56, height: size * 0.56)
+            } else {
+                Image(systemName: systemImage)
+                    .font(.system(size: size * 0.5, weight: .semibold))
+            }
+        }
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
@@ -254,5 +264,24 @@ struct EntryRow: View {
                     .lineLimit(3)
             }
         }
+    }
+}
+
+extension Image {
+    /// Icon names that come from the asset catalog instead of SF Symbols.
+    static let appIconNames: Set<String> = ["Diaper"]
+
+    static func isAppIcon(_ name: String) -> Bool { appIconNames.contains(name) }
+
+    /// An SF Symbol, or one of the app's own icons by asset name.
+    static func icon(_ name: String) -> Image {
+        isAppIcon(name) ? Image(name).renderingMode(.template) : Image(systemName: name)
+    }
+}
+
+extension Label where Title == Text, Icon == Image {
+    /// Like `Label(_:systemImage:)`, but also accepts the app's own icons.
+    init(_ title: String, icon name: String) {
+        self.init { Text(title) } icon: { Image.icon(name) }
     }
 }

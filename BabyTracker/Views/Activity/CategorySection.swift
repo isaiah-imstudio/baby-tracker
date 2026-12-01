@@ -46,7 +46,7 @@ struct CategorySection: View {
 
     private var header: some View {
         HStack {
-            Label(category.title, systemImage: category.systemImage)
+            Label(category.title, icon: category.systemImage)
                 .font(.headline)
                 .foregroundStyle(category.color)
             Spacer()
@@ -112,7 +112,7 @@ struct CategorySection: View {
         } else {
             Menu {
                 ForEach(kinds) { kind in
-                    Button(kind.title, systemImage: kind.systemImage) { open(.new(kind)) }
+                    Button { open(.new(kind)) } label: { Label(kind.title, icon: kind.systemImage) }
                 }
             } label: {
                 Label("Add \(category.title)", systemImage: "plus.circle.fill")

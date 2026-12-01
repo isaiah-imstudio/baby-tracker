@@ -23,7 +23,7 @@ enum ActivityCategory: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .feed: "fork.knife"
         case .pump: "drop.fill"
-        case .diaper: "humidity.fill"
+        case .diaper: "Diaper"
         case .sleep: "moon.zzz.fill"
         case .routine: "bathtub.fill"
         case .firsts: "star.fill"
@@ -106,7 +106,7 @@ enum EntryKind: String, CaseIterable, Identifiable, Codable {
         case .solids: "fork.knife"
         case .combo: "arrow.triangle.merge"
         case .pump: "drop.fill"
-        case .diaper: "humidity.fill"
+        case .diaper: "Diaper"
         case .sleep: "moon.zzz.fill"
         case .routine: "bathtub.fill"
         case .first: "star.fill"

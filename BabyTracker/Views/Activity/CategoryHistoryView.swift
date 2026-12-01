@@ -50,7 +50,7 @@ struct CategoryHistoryView: View {
                 } else {
                     Menu {
                         ForEach(sortedKinds) { kind in
-                            Button(kind.title, systemImage: kind.systemImage) { editorTarget = .new(kind) }
+                            Button { editorTarget = .new(kind) } label: { Label(kind.title, icon: kind.systemImage) }
                         }
                     } label: {
                         Label("Add", systemImage: "plus")
