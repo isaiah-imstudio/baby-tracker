@@ -14,15 +14,39 @@ struct BabyTrackerApp: App {
         let schema = Schema([Child.self, Caregiver.self, Entry.self, Food.self])
         // CloudKit sync is handled by FamilySync, not SwiftData's built-in mirroring,
         // because the built-in mirroring can't share data with other people.
-        let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
-        do {
-            modelContainer = try ModelContainer(for: schema, configurations: configuration)
-        } catch {
-            fatalError("Couldn't open the data store: \(error)")
-        }
+        modelContainer = Self.openStore(schema: schema)
         let sync = FamilySync(modelContainer: modelContainer)
         FamilySync.shared = sync
         _familySync = State(initialValue: sync)
+    }
+
+    /// Opens the data store. If a store left by an earlier build can't be migrated,
+    /// it's set aside (not deleted) and a fresh store is created, so the app never
+    /// gets stuck crashing at launch.
+    private static func openStore(schema: Schema) -> ModelContainer {
+        let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
+        do {
+            return try ModelContainer(for: schema, configurations: configuration)
+        } catch {
+            print("Couldn't open the data store, setting it aside: \(error)")
+        }
+
+        let fileManager = FileManager.default
+        let path = configuration.url.path
+        let stamp = Int(Date().timeIntervalSince1970)
+        for suffix in ["", "-shm", "-wal"] where fileManager.fileExists(atPath: path + suffix) {
+            try? fileManager.moveItem(atPath: path + suffix, toPath: "\(path).unreadable-\(stamp)\(suffix)")
+        }
+        let defaults = UserDefaults.standard
+        for key in ["didSeedFoods", "family.historyToken", "family.engineState", "family.didInitialUpload"] {
+            defaults.removeObject(forKey: key)
+        }
+
+        if let container = try? ModelContainer(for: schema, configurations: configuration) {
+            return container
+        }
+        let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        return try! ModelContainer(for: schema, configurations: memory)
     }
 
     var body: some Scene {
