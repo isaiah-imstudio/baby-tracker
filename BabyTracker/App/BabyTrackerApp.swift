@@ -14,7 +14,10 @@ struct BabyTrackerApp: App {
         let schema = Schema([Child.self, Caregiver.self, Entry.self, Food.self])
         // CloudKit sync is handled by FamilySync, not SwiftData's built-in mirroring,
         // because the built-in mirroring can't share data with other people.
-        modelContainer = Self.openStore(schema: schema)
+        // Counts launches that didn't survive their first seconds. After one, sync
+        // stays off for that launch; after two, the data store is set aside too.
+        let unfinished = LaunchGuard.begin()
+        modelContainer = Self.openStore(schema: schema, setAside: unfinished >= 2)
         let sync = FamilySync(modelContainer: modelContainer)
         FamilySync.shared = sync
         _familySync = State(initialValue: sync)
@@ -23,12 +26,14 @@ struct BabyTrackerApp: App {
     /// Opens the data store. If a store left by an earlier build can't be migrated,
     /// it's set aside (not deleted) and a fresh store is created, so the app never
     /// gets stuck crashing at launch.
-    private static func openStore(schema: Schema) -> ModelContainer {
+    private static func openStore(schema: Schema, setAside: Bool) -> ModelContainer {
         let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
-        do {
-            return try ModelContainer(for: schema, configurations: configuration)
-        } catch {
-            print("Couldn't open the data store, setting it aside: \(error)")
+        if !setAside {
+            do {
+                return try ModelContainer(for: schema, configurations: configuration)
+            } catch {
+                print("Couldn't open the data store, setting it aside: \(error)")
+            }
         }
 
         let fileManager = FileManager.default
@@ -38,7 +43,7 @@ struct BabyTrackerApp: App {
             try? fileManager.moveItem(atPath: path + suffix, toPath: "\(path).unreadable-\(stamp)\(suffix)")
         }
         let defaults = UserDefaults.standard
-        for key in ["didSeedFoods", "family.historyToken", "family.engineState", "family.didInitialUpload"] {
+        for key in ["didSeedFoods", "activityPreferences", "selectedChildID", "family.historyToken", "family.engineState", "family.didInitialUpload"] {
             defaults.removeObject(forKey: key)
         }
 
@@ -74,7 +79,13 @@ struct RootView: View {
         }
         .task {
             seedFoodsIfNeeded()
-            familySync.start()
+            if LaunchGuard.lastLaunchCrashed {
+                familySync.pauseAfterCrash()
+            } else {
+                familySync.start()
+            }
+            try? await Task.sleep(for: .seconds(10))
+            LaunchGuard.finish()
         }
         .alert(
             invitationTitle,
@@ -153,5 +164,25 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
             }
             FamilySync.shared?.receiveInvitation(metadata)
         }
+    }
+}
+
+/// Remembers whether recent launches crashed early, so the app can skip the
+/// risky parts of startup instead of crashing over and over.
+enum LaunchGuard {
+    private static let key = "launch.unfinishedCount"
+    private(set) static var lastLaunchCrashed = false
+
+    /// Returns how many launches in a row didn't finish starting up.
+    static func begin() -> Int {
+        let defaults = UserDefaults.standard
+        let unfinished = defaults.integer(forKey: key)
+        lastLaunchCrashed = unfinished >= 1
+        defaults.set(unfinished + 1, forKey: key)
+        return unfinished
+    }
+
+    static func finish() {
+        UserDefaults.standard.set(0, forKey: key)
     }
 }

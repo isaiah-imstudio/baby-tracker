@@ -60,7 +60,11 @@ struct AccountView: View {
                 Section("iCloud") {
                     SyncStatusRow()
                     Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
-                        Task { await familySync.fetchNow() }
+                        if familySync.isStarted {
+                            Task { await familySync.fetchNow() }
+                        } else {
+                            familySync.start()
+                        }
                     }
                     .disabled(!familySync.accountAvailable)
                 }

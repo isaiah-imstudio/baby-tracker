@@ -95,6 +95,13 @@ final class FamilySync {
         Task { await restart() }
     }
 
+    var isStarted: Bool { !observers.isEmpty }
+
+    /// Used when the previous launch crashed: sync stays off until the person retries.
+    func pauseAfterCrash() {
+        lastError = "Sync paused after the app closed unexpectedly. Tap Sync Now to try again."
+    }
+
     private func restart() async {
         do {
             let status = try await container.accountStatus()
