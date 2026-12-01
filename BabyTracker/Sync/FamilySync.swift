@@ -378,16 +378,16 @@ final class FamilySync {
     }
 
     private func deletedRecordID(_ deletion: any HistoryDelete) -> CKRecord.ID? {
-        if let d = deletion as? DefaultHistoryDelete<Entry>, let uuid = d.tombstone[\.uuid] {
+        if let d = deletion as? DefaultHistoryDelete<Entry>, let uuid = d.tombstone[\.uuid] as? UUID {
             return recordID(.entry, uuid)
         }
-        if let d = deletion as? DefaultHistoryDelete<Child>, let uuid = d.tombstone[\.uuid] {
+        if let d = deletion as? DefaultHistoryDelete<Child>, let uuid = d.tombstone[\.uuid] as? UUID {
             return recordID(.child, uuid)
         }
-        if let d = deletion as? DefaultHistoryDelete<Caregiver>, let uuid = d.tombstone[\.uuid] {
+        if let d = deletion as? DefaultHistoryDelete<Caregiver>, let uuid = d.tombstone[\.uuid] as? UUID {
             return recordID(.caregiver, uuid)
         }
-        if let d = deletion as? DefaultHistoryDelete<Food>, let uuid = d.tombstone[\.uuid] {
+        if let d = deletion as? DefaultHistoryDelete<Food>, let uuid = d.tombstone[\.uuid] as? UUID {
             return recordID(.food, uuid)
         }
         return nil
