@@ -1,0 +1,108 @@
+DEFINE SCHEMA
+
+    RECORD TYPE Users (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        roles           LIST<INT64>,
+        GRANT WRITE TO "_creator",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Child (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        name            STRING,
+        birthdate       TIMESTAMP,
+        dueDate         TIMESTAMP,
+        sex             STRING,
+        createdAt       TIMESTAMP,
+        modifiedAt      TIMESTAMP,
+        photo           ASSET,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Caregiver (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        name            STRING,
+        relationship    STRING,
+        email           STRING,
+        cloudUserID     STRING,
+        createdAt       TIMESTAMP,
+        modifiedAt      TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Food (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        name            STRING,
+        "group"         STRING,
+        lastUsedAt      TIMESTAMP,
+        modifiedAt      TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Entry (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        kind            STRING,
+        "start"         TIMESTAMP,
+        "end"           TIMESTAMP,
+        notes           STRING,
+        createdAt       TIMESTAMP,
+        modifiedAt      TIMESTAMP,
+        loggedBy        STRING,
+        importKey       STRING,
+        childID         STRING,
+        leftSeconds     DOUBLE,
+        rightSeconds    DOUBLE,
+        activeSide      STRING,
+        activeSince     TIMESTAMP,
+        beginSide       STRING,
+        lastSide        STRING,
+        milkType        STRING,
+        amountML        DOUBLE,
+        formulaML       DOUBLE,
+        meal            STRING,
+        foods           LIST<STRING>,
+        leftML          DOUBLE,
+        rightML         DOUBLE,
+        diaper          STRING,
+        diaperColors    LIST<STRING>,
+        diaperTextures  LIST<STRING>,
+        diaperFlags     LIST<STRING>,
+        title           STRING,
+        "value"         DOUBLE,
+        detail          STRING,
+        photo           ASSET,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );

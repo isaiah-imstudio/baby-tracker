@@ -73,5 +73,12 @@ Requires iOS 18. Data is stored locally with SwiftData and synced by
 
 In Xcode, after choosing your team, open **Signing & Capabilities → iCloud** and
 make sure the `iCloud.com.imstudio.BabyTracker` container is checked (click **+**
-to create it if it's missing). Sharing only works once the CloudKit schema has
-been deployed to Production in the CloudKit Console for TestFlight builds.
+to create it if it's missing).
+
+TestFlight builds use the Production CloudKit environment, which needs the
+record types to exist first. Without running a debug build:
+
+1. Open the CloudKit Console (icloud.developer.apple.com), pick
+   `iCloud.com.imstudio.BabyTracker`, and stay in the **Development** environment.
+2. Schema → **Import Schema** (in the ⋯ menu) and choose `CloudKitSchema.ckdb`.
+3. **Deploy Schema Changes…** to Production.
