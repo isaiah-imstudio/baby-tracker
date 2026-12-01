@@ -153,6 +153,7 @@ struct EntryDraft {
         if kind.hasBottle {
             entry.milkTypeRaw = milkType.rawValue
             entry.amountML = amountML
+            entry.detail = detail.trimmingCharacters(in: .whitespaces)
         }
 
         switch kind {
@@ -164,6 +165,7 @@ struct EntryDraft {
             entry.rightML = rightML
         case .diaper:
             entry.diaperRaw = diaper.rawValue
+            entry.detail = detail.trimmingCharacters(in: .whitespaces)
         case .sleep:
             entry.end = end
         case .routine:

@@ -47,6 +47,11 @@ struct EntryEditorView: View {
             Form {
                 kindSections
                 NotesAndPhotoSections(notes: $draft.notes, photoData: $draft.photoData)
+                if let existing, !existing.loggedBy.isEmpty {
+                    Section {
+                        LabeledContent("Logged By", value: existing.loggedBy)
+                    }
+                }
                 if existing != nil {
                     Section {
                         Button("Delete Entry", role: .destructive) { confirmingDelete = true }
@@ -104,7 +109,10 @@ struct EntryEditorView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
-            Section { DatePicker("Time", selection: $draft.start) }
+            Section {
+                DatePicker("Time", selection: $draft.start)
+                TextField("Details (optional), e.g. Rash, Blowout", text: $draft.detail)
+            }
         case .sleep:
             sleepSection
         case .routine:
@@ -158,6 +166,9 @@ struct EntryEditorView: View {
             }
             MeasurementField(title: "Amount", value: $draft.amountML, unitLabel: volumeUnit.label,
                              toDisplay: volumeUnit.display(fromML:), fromDisplay: volumeUnit.ml(fromDisplay:))
+            if draft.milkType == .formula || !draft.detail.isEmpty {
+                TextField("Formula brand (optional)", text: $draft.detail)
+            }
             if draft.amountML == nil, let last = lastBottleAmount {
                 Button("Use last amount: \(volumeUnit.format(last))", systemImage: "arrow.counterclockwise") {
                     draft.amountML = last

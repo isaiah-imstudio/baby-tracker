@@ -155,6 +155,7 @@ extension Entry {
             }
         case .bottle:
             if let amountML { parts.append(volume.format(amountML)) }
+            if !detail.isEmpty { parts.append(detail) }
         case .solids:
             if !foods.isEmpty { parts.append(foods.joined(separator: ", ")) }
         case .pump:
@@ -171,7 +172,9 @@ extension Entry {
             if let value { parts.append(system.formatTemperature(c: value)) }
         case .vaccine:
             if !detail.isEmpty { parts.append(detail) }
-        case .diaper, .routine, .first, .milestone:
+        case .diaper:
+            if !detail.isEmpty { parts.append(detail) }
+        case .routine, .first, .milestone:
             break
         }
         return parts.joined(separator: " · ")

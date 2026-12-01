@@ -54,6 +54,11 @@ struct AccountView: View {
 
                 Section {
                     Label("Synced with iCloud", systemImage: "icloud")
+                    NavigationLink {
+                        NaraImportView()
+                    } label: {
+                        Label("Import from Nara Baby", systemImage: "square.and.arrow.down")
+                    }
                 } header: {
                     Text("Data")
                 } footer: {

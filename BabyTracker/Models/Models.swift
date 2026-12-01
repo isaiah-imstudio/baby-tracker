@@ -106,6 +106,10 @@ final class Entry {
     var notes: String = ""
     @Attribute(.externalStorage) var photoData: Data?
     var createdAt: Date = Date.now
+    /// Caregiver who logged it (filled in for imported entries).
+    var loggedBy: String = ""
+    /// Source record id for imported entries, so re-importing skips duplicates.
+    var importKey: String = ""
 
     var child: Child?
 
