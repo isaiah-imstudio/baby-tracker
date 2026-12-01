@@ -281,7 +281,8 @@ final class FamilySync {
         share = nil
         setRole(.owner, zoneID: CKRecordZone.ID(zoneName: Self.zoneName, ownerName: CKCurrentUserDefaultName))
         startEngine()
-        Task { await fetchNow() }
+        // Detached: this can run inside sync engine callbacks, which mustn't call the engine directly.
+        Task.detached { [weak self] in await self?.fetchNow() }
     }
 
     /// Makes sure this person has a caregiver profile, named from iCloud when possible.
@@ -506,7 +507,10 @@ extension FamilySync: CKSyncEngineDelegate {
         case .accountChange(let change):
             switch change.changeType {
             case .signIn:
-                await restart()
+                // The engine that sent this is already running. Calling back into it
+                // from here would trap; a later sign-in after a sign-out is handled
+                // by the CKAccountChanged observer instead.
+                accountAvailable = true
             case .signOut, .switchAccounts:
                 // Keep the data on this phone; it uploads again to whichever
                 // iCloud account signs in next.
